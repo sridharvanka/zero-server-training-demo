@@ -1,0 +1,866 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Zero-Server Code Secret Redactor</title>
+    <!-- Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+    
+    <!-- Design System Stylesheet -->
+    <link rel="stylesheet" href="tokens.css">
+    
+    <!-- TensorFlow.js CDN -->
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
+
+    <style>
+        /* Custom Dashboard Layout & Styling extending tokens.css */
+        .dashboard-grid {
+            display: grid;
+            grid-template-columns: 1.2fr 0.8fr;
+            gap: 24px;
+            margin-top: 32px;
+        }
+
+        @media (max-width: 1024px) {
+            .dashboard-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        /* Playground Panel */
+        .playground-panels {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 16px;
+            margin-top: 16px;
+        }
+
+        @media (max-width: 640px) {
+            .playground-panels {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        .pane {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .pane-label {
+            font-family: var(--font-mono);
+            font-size: 11px;
+            font-weight: 600;
+            color: var(--ink-muted);
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+        }
+
+        .code-input-textarea {
+            width: 100%;
+            height: 240px;
+            background: var(--inset);
+            border: 1px solid var(--line);
+            border-radius: var(--radius);
+            padding: 16px;
+            font-family: var(--font-mono);
+            font-size: 12.5px;
+            line-height: 1.6;
+            color: var(--ink);
+            resize: none;
+            outline: none;
+            transition: border-color var(--transition), box-shadow var(--transition);
+        }
+
+        .code-input-textarea:focus {
+            border-color: var(--accent);
+            box-shadow: 0 0 0 3px rgba(14, 138, 110, 0.08);
+        }
+
+        .code-output-view {
+            width: 100%;
+            height: 240px;
+            background: var(--inset);
+            border: 1px solid var(--line);
+            border-radius: var(--radius);
+            padding: 16px;
+            font-family: var(--font-mono);
+            font-size: 12.5px;
+            line-height: 1.6;
+            color: var(--ink-muted);
+            overflow-y: auto;
+            white-space: pre-wrap;
+            word-break: break-all;
+            border-left: 3px solid var(--accent);
+        }
+
+        /* Redacted Token Badge */
+        .redacted-span {
+            background: rgba(219, 68, 85, 0.09);
+            color: #c22938;
+            border: 1px solid rgba(219, 68, 85, 0.22);
+            padding: 1px 6px;
+            border-radius: 4px;
+            font-weight: 700;
+            font-family: var(--font-mono);
+            font-size: 11px;
+            display: inline-block;
+            box-shadow: 0 1px 2px rgba(219, 68, 85, 0.04);
+            animation: pulse-red 2s infinite ease-in-out;
+        }
+
+        @keyframes pulse-red {
+            0%, 100% { border-color: rgba(219, 68, 85, 0.22); }
+            50% { border-color: rgba(219, 68, 85, 0.45); }
+        }
+
+        /* Snippet Buttons & Chips */
+        .chip-container {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin-bottom: 12px;
+        }
+
+        .chip-btn {
+            cursor: pointer;
+            background: var(--chip-bg);
+            border: 1px solid var(--line-soft);
+            color: var(--ink-muted);
+            padding: 6px 12px;
+            border-radius: 6px;
+            font-family: var(--font-mono);
+            font-size: 11.5px;
+            font-weight: 550;
+            transition: all var(--transition);
+        }
+
+        .chip-btn:hover {
+            background: var(--line-soft);
+            color: var(--ink);
+            border-color: var(--ink-muted);
+        }
+
+        /* Training Form Elements */
+        .form-row {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            flex-wrap: wrap;
+            margin-top: 14px;
+        }
+
+        .text-input {
+            background: var(--surface);
+            border: 1px solid var(--line);
+            border-radius: 999px;
+            padding: 10px 18px;
+            font-family: var(--font-mono);
+            font-size: 13.5px;
+            color: var(--ink);
+            outline: none;
+            transition: border-color var(--transition), box-shadow var(--transition);
+            width: 100%;
+            max-width: 250px;
+        }
+
+        .text-input:focus {
+            border-color: var(--accent);
+            box-shadow: 0 0 0 3px rgba(14, 138, 110, 0.08);
+        }
+
+        .btn-danger {
+            background: #b91c1c;
+            color: #fff;
+            border: none;
+            padding: 11px 20px;
+            font-size: 14px;
+            font-weight: 700;
+            border-radius: 999px;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            transition: opacity var(--transition);
+        }
+
+        .btn-danger:hover {
+            opacity: 0.9;
+        }
+
+        /* Status Pill */
+        .status-pill {
+            display: inline-block;
+            background: var(--accent);
+            color: var(--paper);
+            padding: 4px 10px;
+            border-radius: 9999px;
+            font-size: 12px;
+            font-family: var(--font-mono);
+            font-weight: 600;
+            margin-left: 10px;
+        }
+
+        /* Canvas Chart */
+        .chart-canvas {
+            width: 100%;
+            height: 140px;
+            background: var(--inset);
+            border: 1px solid var(--line-soft);
+            border-radius: 10px;
+            display: block;
+            margin-top: 12px;
+        }
+
+        /* Diagnostics & Stats */
+        .diag-list {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            font-family: var(--font-mono);
+            font-size: 12.5px;
+            margin-top: 12px;
+        }
+
+        .diag-item {
+            display: flex;
+            justify-content: space-between;
+            padding: 6px 0;
+            border-bottom: 1px solid var(--line-soft);
+        }
+
+        .diag-value {
+            font-weight: 600;
+            color: var(--accent-ink);
+        }
+
+        /* Dataset Table */
+        .dataset-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-family: var(--font-mono);
+            font-size: 12px;
+            margin-top: 12px;
+        }
+
+        .dataset-table th, .dataset-table td {
+            text-align: left;
+            padding: 8px 10px;
+            border-bottom: 1px solid var(--line-soft);
+        }
+
+        .dataset-table th {
+            color: var(--ink-faint);
+            font-weight: 600;
+            text-transform: uppercase;
+            font-size: 10px;
+            letter-spacing: 0.06em;
+        }
+
+        .dataset-table tr:hover {
+            background: var(--inset);
+        }
+
+        .badge-secret {
+            background: rgba(220, 38, 38, 0.08);
+            color: #dc2626;
+            padding: 2px 6px;
+            border-radius: 4px;
+            font-weight: bold;
+            font-size: 10px;
+            border: 1px solid rgba(220, 38, 38, 0.15);
+        }
+
+        .badge-safe {
+            background: rgba(16, 185, 129, 0.08);
+            color: #059669;
+            padding: 2px 6px;
+            border-radius: 4px;
+            font-weight: bold;
+            font-size: 10px;
+            border: 1px solid rgba(16, 185, 129, 0.15);
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Background Grid Texture -->
+    <div class="grid-bg"></div>
+
+    <div class="site-wrap">
+        <!-- Site Header -->
+        <header class="nav-header">
+            <div class="nav-inner">
+                <div class="nav-wordmark">🔒 SECUREGATE.LOCAL</div>
+                <div style="display: flex; align-items: center; gap: 8px;">
+                    <span class="status-dot"></span>
+                    <span class="meta" style="color: var(--accent-ink); font-weight: 600;">ACTIVE LOCAL SANDBOX</span>
+                </div>
+            </div>
+        </header>
+
+        <!-- Main Body -->
+        <main class="main" style="margin-top: 40px; margin-bottom: 64px; position: relative;">
+            
+            <!-- Hero Title Block -->
+            <div style="max-width: var(--content-max-article); margin-bottom: 32px;">
+                <span class="eyebrow">Privacy Gate Engine</span>
+                <h1 class="h2" style="margin-top: 8px; margin-bottom: 12px;">Context-Aware Secret Redactor</h1>
+                <p class="lead">Train a lightweight neural network directly on your CPU/GPU to detect and redact custom API keys, connection strings, and tokens in real-time. Zero network latency, zero server logs, zero leaks.</p>
+            </div>
+
+            <!-- Two-Column Dashboard Grid -->
+            <div class="dashboard-grid">
+                
+                <!-- COLUMN 1: Playground & Training Loop -->
+                <div style="display: flex; flex-direction: column; gap: 24px;">
+                    
+                    <!-- Playground Card -->
+                    <section class="card">
+                        <div class="card-body">
+                            <h3 class="lead" style="margin: 0 0 10px; font-weight: 700; color: var(--ink);">1. Live Outbound Redactor Playground</h3>
+                            <p class="meta" style="margin-bottom: 16px;">Paste code containing credentials or use a template below to evaluate model behavior.</p>
+                            
+                            <!-- Template Trigger Chips -->
+                            <div class="chip-container">
+                                <button class="chip-btn" onclick="loadSnippet('api_key')">🔑 API Key Example</button>
+                                <button class="chip-btn" onclick="loadSnippet('db_url')">🗄️ PostgreSQL Connection</button>
+                                <button class="chip-btn" onclick="loadSnippet('custom_node')">🚀 Custom Node IDs</button>
+                                <button class="chip-btn" style="color: #b91c1c; border-color: rgba(220,38,38,0.15);" onclick="clearPlayground()">🗑️ Clear</button>
+                            </div>
+
+                            <!-- Side-by-Side Playground Panes -->
+                            <div class="playground-panels">
+                                <div class="pane">
+                                    <label class="pane-label" for="codeInput">Raw Inbound Code / Logs</label>
+                                    <textarea id="codeInput" class="code-input-textarea" placeholder="Paste logs, environment configurations, or code scripts here..." oninput="processCode()"></textarea>
+                                </div>
+                                <div class="pane">
+                                    <label class="pane-label">Context-Filtered Outbound Stream</label>
+                                    <div id="codeOutput" class="code-output-view"><span class="meta" style="color: var(--ink-faint)">Filtered output safe for cloud LLMs will stream here...</span></div>
+                                </div>
+                            </div>
+                        </div>
+                    </section>
+
+                    <!-- Interactive Training Feedback Loop -->
+                    <section class="card">
+                        <div class="card-body">
+                            <h3 class="lead" style="margin: 0 0 6px; font-weight: 700; color: var(--ink);">2. Background Context-Aware Training Station</h3>
+                            <p class="meta" style="margin-bottom: 16px;">Feed new custom token structures to the model. Backpropagation recalculates weights immediately in local memory.</p>
+                            
+                            <div class="form-row">
+                                <input type="text" id="secretToken" class="text-input" placeholder="e.g., prod_node_99a, sk_live_f89">
+                                <button class="btn-danger" onclick="trainToken(true)">🔒 Teach as Secret</button>
+                                <button class="btn-secondary" style="font-weight: 700; padding: 11px 20px;" onclick="trainToken(false)">✅ Teach as Safe</button>
+                                <span id="trainingIndicator" class="status-pill" style="display:none;">Engine Updated!</span>
+                            </div>
+
+                            <!-- Instructional Roadmap -->
+                            <div class="terminal-block" style="margin-top: 20px;">
+                                <div style="font-weight: 700; color: var(--ink); margin-bottom: 8px;">🔬 Continuous Learning Verification Walkthrough:</div>
+                                <ol style="margin: 0; padding-left: 20px; font-size: 12px; color: var(--ink-muted);">
+                                    <li style="margin-bottom: 6px;">Load the <strong>Custom Node IDs</strong> snippet. Notice that <code style="color: var(--accent-ink)">alpha_node_4</code> is initially NOT redacted because it doesn't match baseline rules.</li>
+                                    <li style="margin-bottom: 6px;">Type <code style="color: var(--accent-ink)">alpha_node_4</code> in the field above and click <strong style="color: #b91c1c">"Teach as Secret"</strong>. The model trains live.</li>
+                                    <li style="margin-bottom: 6px;">Now, type a brand new key in Box 1, e.g., <code style="color: var(--accent-ink)">config.secret_id = "beta_node_9"</code>. The neural net automatically flags and redacts it because it learned the <em>structural geometry</em> of node naming conventions and their assignment positions!</li>
+                                </ol>
+                            </div>
+                        </div>
+                    </section>
+                </div>
+
+                <!-- COLUMN 2: Neural Net Insights & Dataset Table -->
+                <div style="display: flex; flex-direction: column; gap: 24px;">
+                    
+                    <!-- Engine Diagnostics & Charts -->
+                    <section class="card">
+                        <div class="card-body">
+                            <h3 class="lead" style="margin: 0 0 6px; font-weight: 700; color: var(--ink);">3. Secure Engine Diagnostics</h3>
+                            <p class="meta" style="margin-bottom: 12px;">Real-time execution diagnostics from the browser memory allocator.</p>
+                            
+                            <!-- Loss curve visualization -->
+                            <div class="pane-label" style="margin-top: 14px;">Training Loss Curve (Last Run)</div>
+                            <canvas id="lossChart" width="400" height="140" class="chart-canvas"></canvas>
+
+                            <!-- Diagnostic Info Items -->
+                            <div class="diag-list">
+                                <div class="diag-item">
+                                    <span>Classifier Loss (Error Rate)</span>
+                                    <span id="latestLoss" class="diag-value">0.00000</span>
+                                </div>
+                                <div class="diag-item">
+                                    <span>Tensors in WebGL/RAM Memory</span>
+                                    <span id="tensorCount" class="diag-value">0</span>
+                                </div>
+                                <div class="diag-item">
+                                    <span>Estimated Tensor Storage</span>
+                                    <span id="gpuMemory" class="diag-value">0 KB</span>
+                                </div>
+                                <div class="diag-item">
+                                    <span>Hardware Compute Backend</span>
+                                    <span id="backendName" class="diag-value">CPU</span>
+                                </div>
+                            </div>
+                        </div>
+                    </section>
+
+                    <!-- Active Labeled Dataset Panel -->
+                    <section class="card">
+                        <div class="card-body">
+                            <h3 class="lead" style="margin: 0 0 6px; font-weight: 700; color: var(--ink);">4. Active Training Dataset</h3>
+                            <p class="meta" style="margin-bottom: 16px;" id="datasetCount">0 Labeled Tokens</p>
+                            
+                            <!-- Table displaying tokens -->
+                            <div style="overflow-x: auto; max-height: 240px;">
+                                <table class="dataset-table">
+                                    <thead>
+                                        <tr>
+                                            <th>Token Pattern</th>
+                                            <th>Label</th>
+                                            <th>Extracted Features</th>
+                                            <th>Action</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="datasetBody">
+                                        <!-- Rendered dynamically -->
+                                    </tbody>
+                                </table>
+                            </div>
+
+                            <!-- Dataset IO Operations -->
+                            <div style="margin-top: 18px; display: flex; gap: 8px; justify-content: space-between; flex-wrap: wrap;">
+                                <div style="display: flex; gap: 8px;">
+                                    <button class="btn-secondary" style="font-size: 12.5px; padding: 8px 14px;" onclick="exportDataset()">💾 Export JSON</button>
+                                    <input type="file" id="importFile" style="display: none;" onchange="importDataset(event)">
+                                    <button class="btn-secondary" style="font-size: 12.5px; padding: 8px 14px;" onclick="document.getElementById('importFile').click()">📂 Import JSON</button>
+                                </div>
+                                <button class="btn-secondary" style="font-size: 12.5px; padding: 8px 14px; border-color: rgba(220,38,38,0.2); color: #b91c1c;" onclick="resetEngine()">🔄 Reset Engine</button>
+                            </div>
+                        </div>
+                    </section>
+                </div>
+            </div>
+        </main>
+        
+        <!-- Site Footer -->
+        <footer class="footer">
+            <div>
+                <div class="footer-wordmark">🔒 SECUREGATE.LOCAL</div>
+                <div class="footer-copy">© 2026 local-first security sandbox. running entirely on client architecture.</div>
+            </div>
+            <a href="https://vercel.com" target="_blank" rel="noopener noreferrer" class="footer-link">Deploy on Vercel</a>
+        </footer>
+    </div>
+
+    <!-- Scripting Logic -->
+    <script>
+        // Default Code Snippets to paste into editor
+        const snippets = {
+            api_key: `// Initialize cloud config
+const config = {
+  provider: "openai",
+  api_key: "sk_live_51Ny8bX2e83js", // Should be redacted
+  backup_key: "sk_prod_99x30193a", // Should be redacted
+  api_url: "https://api.openai.com/v1" // Safe context
+};`,
+            db_url: `# Database deployment log credentials
+DB_HOST = "cluster-production-01.internal.net"
+DB_USER = "admin_postgres_prod"
+DB_PASS = "db_password_xyz9183" # Should be redacted
+CONN_STRING = "postgresql://admin_postgres_prod:db_password_xyz9183@cluster-production-01.internal.net:5432/main_db" # Contains password`,
+            custom_node: `// Test continuous learning matching
+config.secret_id = "alpha_node_4"; // Teach this first!
+config.backup_secret_id = "beta_node_9"; // Watch it catch this variant next!
+const node_location = "us-east-1"; // Normal safe context`
+        };
+
+        function loadSnippet(type) {
+            document.getElementById('codeInput').value = snippets[type];
+            processCode();
+        }
+
+        function clearPlayground() {
+            document.getElementById('codeInput').value = '';
+            processCode();
+        }
+
+        // Default training samples to build base neural weights
+        const defaultDataset = [
+            { token: "sk_prod_99x", followsAssignment: true, label: "secret" },
+            { token: "super_secret_password_123", followsAssignment: true, label: "secret" },
+            { token: "db_pass_xyz", followsAssignment: true, label: "secret" },
+            { token: "api_key_abc", followsAssignment: true, label: "secret" },
+            { token: "aws_secret_key_882", followsAssignment: true, label: "secret" },
+            { token: "db_password_xyz9183", followsAssignment: true, label: "secret" },
+            { token: "sk_live_51Ny8bX2e83js", followsAssignment: true, label: "secret" },
+            { token: "api_url", followsAssignment: true, label: "safe" },
+            { token: "config", followsAssignment: false, label: "safe" },
+            { token: "fetchData", followsAssignment: false, label: "safe" },
+            { token: "username", followsAssignment: true, label: "safe" },
+            { token: "myLocalVariable", followsAssignment: false, label: "safe" },
+            { token: "db_host", followsAssignment: true, label: "safe" },
+            { token: "initialize_gate", followsAssignment: false, label: "safe" },
+            { token: "node_location", followsAssignment: true, label: "safe" }
+        ];
+
+        let trainingDataset = [...defaultDataset];
+        let model;
+
+        // Initialize Dense Neural Classifier
+        function initModel() {
+            if (model) {
+                model.dispose();
+            }
+            // Features [Length, MixedCase, HasDigits, HasSpecial, FollowsAssignment]
+            model = tf.sequential();
+            model.add(tf.layers.dense({ units: 8, activation: 'relu', inputShape: [5] }));
+            model.add(tf.layers.dense({ units: 2, activation: 'softmax' }));
+            
+            model.compile({ 
+                optimizer: tf.train.adam(0.08), 
+                loss: 'categoricalCrossentropy' 
+            });
+        }
+
+        // Feature Extractor Function - Analyzes structural geometry securely
+        function extractFeatures(token, followsAssignment) {
+            const length = Math.min(token.length / 32, 1.0);
+            const mixedCase = (/[a-z]/.test(token) && /[A-Z]/.test(token)) ? 1 : 0;
+            const hasDigits = /\d/.test(token) ? 1 : 0;
+            const hasSpecial = /[-._@$%/]/.test(token) ? 1 : 0;
+            const followsAssign = followsAssignment ? 1 : 0;
+            return [length, mixedCase, hasDigits, hasSpecial, followsAssign];
+        }
+
+        // Train Model on Batch of Labeled Dataset
+        async function trainBatch(epochs = 20, updateUI = true) {
+            if (trainingDataset.length === 0) return;
+            
+            const xData = [];
+            const yData = [];
+            
+            trainingDataset.forEach(sample => {
+                const features = extractFeatures(sample.token, sample.followsAssignment);
+                xData.push(features);
+                yData.push(sample.label === "secret" ? [0, 1] : [1, 0]);
+            });
+            
+            const xs = tf.tensor2d(xData);
+            const ys = tf.tensor2d(yData);
+            
+            const history = [];
+            
+            await model.fit(xs, ys, {
+                epochs: epochs,
+                verbose: 0,
+                callbacks: {
+                    onEpochEnd: (epoch, logs) => {
+                        history.push(logs.loss);
+                    }
+                }
+            });
+            
+            xs.dispose();
+            ys.dispose();
+            
+            if (updateUI) {
+                drawLossGraph(history);
+                processCode();
+                updateMemoryMonitor();
+                renderDatasetTable();
+            }
+        }
+
+        // Teach the local model a specific token (Secret or Safe)
+        async function trainToken(isSecret) {
+            const inputField = document.getElementById('secretToken');
+            const token = inputField.value.trim();
+            if (!token) return;
+
+            // Check if it already exists
+            const existingIndex = trainingDataset.findIndex(d => d.token === token);
+            if (existingIndex !== -1) {
+                trainingDataset[existingIndex].label = isSecret ? "secret" : "safe";
+            } else {
+                // To teach context structure, scan input area to check if it has a assignment context, otherwise default to true
+                let followsAssignment = true;
+                const codeText = document.getElementById('codeInput').value;
+                if (codeText) {
+                    const lines = codeText.split('\n');
+                    for (let line of lines) {
+                        if (line.includes(token)) {
+                            // Check if an equals or colon exists before the token on that line
+                            const index = line.indexOf(token);
+                            const prev = line.substring(0, index);
+                            if (prev.includes('=') || prev.includes(':')) {
+                                followsAssignment = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+                
+                trainingDataset.push({
+                    token: token,
+                    followsAssignment: followsAssignment,
+                    label: isSecret ? "secret" : "safe"
+                });
+            }
+
+            // Animate indicator
+            const indicator = document.getElementById('trainingIndicator');
+            indicator.innerText = isSecret ? "🔒 Secret Labeled!" : "✅ Safe Labeled!";
+            indicator.style.display = "inline-block";
+            
+            await trainBatch(30, true);
+            
+            inputField.value = '';
+            setTimeout(() => {
+                indicator.style.display = "none";
+            }, 2000);
+        }
+
+        // Remove item from active dataset
+        async function removeDatasetItem(index) {
+            if (index >= 0 && index < trainingDataset.length) {
+                trainingDataset.splice(index, 1);
+                await trainBatch(20, true);
+            }
+        }
+
+        // Reset weights, clear custom items, retrain
+        async function resetEngine() {
+            if (!confirm("Reset engine to base configuration? All custom training feedback will be cleared.")) return;
+            trainingDataset = [...defaultDataset];
+            initModel();
+            await trainBatch(25, true);
+        }
+
+        // Export active dataset as JSON
+        function exportDataset() {
+            const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(trainingDataset, null, 2));
+            const dlAnchorElem = document.createElement('a');
+            dlAnchorElem.setAttribute("href", dataStr);
+            dlAnchorElem.setAttribute("download", "securegate_secrets_dataset.json");
+            dlAnchorElem.click();
+        }
+
+        // Import dataset from file upload
+        function importDataset(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = async function(e) {
+                try {
+                    const imported = JSON.parse(e.target.result);
+                    if (Array.isArray(imported)) {
+                        trainingDataset = imported;
+                        initModel();
+                        await trainBatch(30, true);
+                        alert("Dataset loaded successfully! Model retrained on new structural data.");
+                    } else {
+                        alert("Malformed dataset configuration. Expected JSON Array.");
+                    }
+                } catch (err) {
+                    alert("Failed to parse JSON file: " + err.message);
+                }
+            };
+            reader.readAsText(file);
+        }
+
+        // Helper to escape HTML values
+        function escapeHTML(text) {
+            return text
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/"/g, "&quot;")
+                .replace(/'/g, "&#039;");
+        }
+
+        // Process inbound text area and output live redacted markup
+        function processCode() {
+            const text = document.getElementById('codeInput').value;
+            if (!text) {
+                document.getElementById('codeOutput').innerHTML = '<span class="meta" style="color: var(--ink-faint)">Filtered output safe for cloud LLMs will stream here...</span>';
+                return;
+            }
+
+            const lines = text.split('\n');
+            let outputHTML = "";
+
+            tf.tidy(() => {
+                lines.forEach((line) => {
+                    let followsAssignment = false;
+                    // Tokenize using letters, numbers, underscores, and hyphens
+                    const parts = line.split(/([a-zA-Z0-9_\-]+)/);
+
+                    parts.forEach((part) => {
+                        if (!part) return;
+
+                        if (!/^[a-zA-Z0-9_\-]+$/.test(part)) {
+                            // Delimiter block
+                            if (part.includes('=') || part.includes(':')) {
+                                followsAssignment = true;
+                            }
+                            outputHTML += escapeHTML(part);
+                            return;
+                        }
+
+                        // Word Token
+                        const token = part;
+                        const keywords = [
+                            'const', 'let', 'var', 'function', 'return', 'import', 'from', 
+                            'false', 'true', 'null', 'undefined', 'class', 'default', 'export', 
+                            'if', 'else', 'for', 'while', 'switch', 'case', 'break', 'continue', 
+                            'async', 'await', 'this', 'new', 'typeof'
+                        ];
+
+                        if (token.length > 2 && !keywords.includes(token)) {
+                            const features = extractFeatures(token, followsAssignment);
+                            const inputTensor = tf.tensor2d([features], [1, 5]);
+                            const prediction = model.predict(inputTensor);
+                            const confidence = prediction.dataSync();
+
+                            if (confidence[1] > 0.60) {
+                                outputHTML += `<span class="redacted-span">[REDACTED_SECRET]</span>`;
+                            } else {
+                                outputHTML += escapeHTML(token);
+                            }
+                        } else {
+                            outputHTML += escapeHTML(token);
+                        }
+
+                        // Reset assignment context
+                        followsAssignment = false;
+                    });
+                    outputHTML += "\n";
+                });
+            });
+
+            document.getElementById('codeOutput').innerHTML = outputHTML;
+            updateMemoryMonitor();
+        }
+
+        // Render dataset rows to UI
+        function renderDatasetTable() {
+            const tbody = document.getElementById('datasetBody');
+            if (!tbody) return;
+            tbody.innerHTML = '';
+
+            const displayList = [...trainingDataset].reverse();
+            const limit = 8;
+            const itemsToShow = displayList.slice(0, limit);
+
+            itemsToShow.forEach((item) => {
+                const tr = document.createElement('tr');
+                const badge = item.label === 'secret'
+                    ? `<span class="badge-secret">Secret</span>`
+                    : `<span class="badge-safe">Safe</span>`;
+
+                const features = extractFeatures(item.token, item.followsAssignment);
+                const featStr = `[Len:${(features[0]*32).toFixed(0)}, Dig:${features[2]}, Spl:${features[3]}, Eq:${features[4]}]`;
+
+                tr.innerHTML = `
+                    <td><code style="word-break: break-all; font-size: 11.5px;">${escapeHTML(item.token)}</code></td>
+                    <td>${badge}</td>
+                    <td style="color: var(--ink-faint); font-size: 10px;">${featStr}</td>
+                    <td>
+                        <button class="chip-btn" style="padding: 2px 6px; font-size: 10px; border-radius: 4px; border: 1px solid var(--line);" onclick="removeDatasetItem(${trainingDataset.indexOf(item)})">×</button>
+                    </td>
+                `;
+                tbody.appendChild(tr);
+            });
+
+            document.getElementById('datasetCount').innerText = `${trainingDataset.length} Labeled Tokens`;
+        }
+
+        // Update active tensors and memory count
+        function updateMemoryMonitor() {
+            const mem = tf.memory();
+            document.getElementById('tensorCount').innerText = mem.numTensors;
+            document.getElementById('gpuMemory').innerText = mem.numBytes ? `${(mem.numBytes / 1024).toFixed(1)} KB` : 'N/A';
+            document.getElementById('backendName').innerText = tf.getBackend().toUpperCase();
+        }
+
+        // Render Canvas Loss History
+        function drawLossGraph(history) {
+            const canvas = document.getElementById('lossChart');
+            if (!canvas) return;
+            const ctx = canvas.getContext('2d');
+            const width = canvas.width;
+            const height = canvas.height;
+
+            ctx.clearRect(0, 0, width, height);
+
+            // Background
+            ctx.fillStyle = '#FAF8F2'; // var(--inset)
+            ctx.fillRect(0, 0, width, height);
+
+            // Grid Lines
+            ctx.strokeStyle = 'rgba(20, 19, 15, 0.05)';
+            ctx.lineWidth = 1;
+            for (let i = 1; i < 4; i++) {
+                const y = (height / 4) * i;
+                ctx.beginPath();
+                ctx.moveTo(0, y);
+                ctx.lineTo(width, y);
+                ctx.stroke();
+            }
+
+            if (history.length === 0) {
+                ctx.fillStyle = '#8C887C'; // var(--ink-faint)
+                ctx.font = '11px JetBrains Mono, monospace';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText('NO RUN LOSS DATA', width / 2, height / 2);
+                return;
+            }
+
+            const maxVal = Math.max(...history);
+            const minVal = Math.min(...history);
+            const range = maxVal - minVal || 1.0;
+
+            // Draw line
+            ctx.strokeStyle = '#0E8A6E'; // var(--accent)
+            ctx.lineWidth = 2.5;
+            ctx.beginPath();
+
+            history.forEach((val, index) => {
+                const x = (width / (history.length - 1)) * index;
+                const y = height - 15 - ((val - minVal) / range) * (height - 30);
+                if (index === 0) {
+                    ctx.moveTo(x, y);
+                } else {
+                    ctx.lineTo(x, y);
+                }
+            });
+            ctx.stroke();
+
+            // Highlight final node
+            if (history.length > 0) {
+                const endY = height - 15 - ((history[history.length - 1] - minVal) / range) * (height - 30);
+                ctx.fillStyle = '#0A5C49'; // var(--accent-ink)
+                ctx.beginPath();
+                ctx.arc(width - 5, endY, 5, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            document.getElementById('latestLoss').innerText = history[history.length - 1].toFixed(5);
+        }
+
+        // Initialize application on document ready
+        window.addEventListener('DOMContentLoaded', async () => {
+            initModel();
+            // Pre-train model on baseline dataset
+            await trainBatch(30, true);
+            // Load PostgreSQL Example as starting point
+            loadSnippet('db_url');
+        });
+    </script>
+</body>
+</html>
