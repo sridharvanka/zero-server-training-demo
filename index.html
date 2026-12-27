@@ -12,8 +12,8 @@
     <!-- Design System Stylesheet -->
     <link rel="stylesheet" href="tokens.css">
     
-    <!-- TensorFlow.js CDN -->
-    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
+    <!-- TensorFlow.js CDN with Subresource Integrity -->
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js" integrity="sha384-vE8hbVJ4lezako5rlvE7bY0BVzWlFhZncPlckrqNwcUQpVtgbENTgZ8TBbnPjZre" crossorigin="anonymous"></script>
 
     <style>
         /* Custom Dashboard Layout & Styling extending tokens.css */
@@ -309,7 +309,10 @@
             <div style="max-width: var(--content-max-article); margin-bottom: 32px;">
                 <span class="eyebrow">Privacy Gate Engine</span>
                 <h1 class="h2" style="margin-top: 8px; margin-bottom: 12px;">Context-Aware Secret Redactor</h1>
-                <p class="lead">Train a lightweight neural network directly on your CPU/GPU to detect and redact custom API keys, connection strings, and tokens in real-time. Zero network latency, zero server logs, zero leaks.</p>
+                <p class="lead">Train a lightweight neural network directly in your browser to detect and redact custom API keys, connection strings, and tokens in real time. Your pasted text never leaves this tab — TensorFlow.js and fonts load client-side, and all inference and weight updates run locally.</p>
+                <div style="margin-top: 14px; padding: 11px 14px; border-radius: 10px; border: 1px solid rgba(185, 28, 28, 0.25); background: rgba(220, 38, 38, 0.06); color: #8c1d18; font-size: 13px; line-height: 1.5;">
+                    <strong>Demo only — do not paste real secrets.</strong> Use synthetic credentials or the sample templates below. Small browser classifiers and pattern rules can miss novel secret formats.
+                </div>
             </div>
 
             <!-- Two-Column Dashboard Grid -->
@@ -327,6 +330,7 @@
                             <!-- Template Trigger Chips -->
                             <div class="chip-container">
                                 <button class="chip-btn" onclick="loadSnippet('api_key')">🔑 API Key Example</button>
+                                <button class="chip-btn" onclick="loadSnippet('aws_key')">☁️ AWS Credentials</button>
                                 <button class="chip-btn" onclick="loadSnippet('db_url')">🗄️ PostgreSQL Connection</button>
                                 <button class="chip-btn" onclick="loadSnippet('custom_node')">🚀 Custom Node IDs</button>
                                 <button class="chip-btn" style="color: #b91c1c; border-color: rgba(220,38,38,0.15);" onclick="clearPlayground()">🗑️ Clear</button>
@@ -456,7 +460,9 @@
     </div>
 
     <!-- Scripting Logic -->
-    <script>
+    <script type="module">
+        import { extractFeatures, redactText } from "./redactor-core.js";
+
         // Default Code Snippets to paste into editor
         const snippets = {
             api_key: `// Initialize cloud config
@@ -466,6 +472,10 @@ const config = {
   backup_key: "sk_prod_99x30193a", // Should be redacted
   api_url: "https://api.openai.com/v1" // Safe context
 };`,
+            aws_key: `# Synthetic AWS example credentials (from AWS docs — not real)
+AWS_ACCESS_KEY_ID = "AKIAIOSFODNN7EXAMPLE"
+aws_secret = wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY
+# Safe log note: deploy scheduled at 10am in us-east-1`,
             db_url: `# Database deployment log credentials
 DB_HOST = "cluster-production-01.internal.net"
 DB_USER = "admin_postgres_prod"
@@ -523,16 +533,6 @@ const node_location = "us-east-1"; // Normal safe context`
                 optimizer: tf.train.adam(0.08), 
                 loss: 'categoricalCrossentropy' 
             });
-        }
-
-        // Feature Extractor Function - Analyzes structural geometry securely
-        function extractFeatures(token, followsAssignment) {
-            const length = Math.min(token.length / 32, 1.0);
-            const mixedCase = (/[a-z]/.test(token) && /[A-Z]/.test(token)) ? 1 : 0;
-            const hasDigits = /\d/.test(token) ? 1 : 0;
-            const hasSpecial = /[-._@$%/]/.test(token) ? 1 : 0;
-            const followsAssign = followsAssignment ? 1 : 0;
-            return [length, mixedCase, hasDigits, hasSpecial, followsAssign];
         }
 
         // Train Model on Batch of Labeled Dataset
@@ -690,55 +690,19 @@ const node_location = "us-east-1"; // Normal safe context`
                 return;
             }
 
-            const lines = text.split('\n');
             let outputHTML = "";
 
             tf.tidy(() => {
-                lines.forEach((line) => {
-                    let followsAssignment = false;
-                    // Tokenize using letters, numbers, underscores, and hyphens
-                    const parts = line.split(/([a-zA-Z0-9_\-]+)/);
-
-                    parts.forEach((part) => {
-                        if (!part) return;
-
-                        if (!/^[a-zA-Z0-9_\-]+$/.test(part)) {
-                            // Delimiter block
-                            if (part.includes('=') || part.includes(':')) {
-                                followsAssignment = true;
-                            }
-                            outputHTML += escapeHTML(part);
-                            return;
-                        }
-
-                        // Word Token
-                        const token = part;
-                        const keywords = [
-                            'const', 'let', 'var', 'function', 'return', 'import', 'from', 
-                            'false', 'true', 'null', 'undefined', 'class', 'default', 'export', 
-                            'if', 'else', 'for', 'while', 'switch', 'case', 'break', 'continue', 
-                            'async', 'await', 'this', 'new', 'typeof'
-                        ];
-
-                        if (token.length > 2 && !keywords.includes(token)) {
-                            const features = extractFeatures(token, followsAssignment);
-                            const inputTensor = tf.tensor2d([features], [1, 5]);
-                            const prediction = model.predict(inputTensor);
-                            const confidence = prediction.dataSync();
-
-                            if (confidence[1] > 0.60) {
-                                outputHTML += `<span class="redacted-span">[REDACTED_SECRET]</span>`;
-                            } else {
-                                outputHTML += escapeHTML(token);
-                            }
-                        } else {
-                            outputHTML += escapeHTML(token);
-                        }
-
-                        // Reset assignment context
-                        followsAssignment = false;
-                    });
-                    outputHTML += "\n";
+                outputHTML = redactText(text, {
+                    dataset: trainingDataset,
+                    predictSecret: (token, followsAssignment) => {
+                        const features = extractFeatures(token, followsAssignment);
+                        const inputTensor = tf.tensor2d([features], [1, 5]);
+                        const prediction = model.predict(inputTensor);
+                        return prediction.dataSync()[1];
+                    },
+                    formatRedacted: () => `<span class="redacted-span">[REDACTED_SECRET]</span>`,
+                    formatSafe: (raw) => escapeHTML(raw)
                 });
             });
 
@@ -852,6 +816,18 @@ const node_location = "us-east-1"; // Normal safe context`
 
             document.getElementById('latestLoss').innerText = history[history.length - 1].toFixed(5);
         }
+
+        // Expose UI handlers for inline button attributes
+        Object.assign(window, {
+            loadSnippet,
+            clearPlayground,
+            processCode,
+            trainToken,
+            removeDatasetItem,
+            resetEngine,
+            exportDataset,
+            importDataset
+        });
 
         // Initialize application on document ready
         window.addEventListener('DOMContentLoaded', async () => {
